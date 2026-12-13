@@ -108,4 +108,198 @@ questions and the desks' answers were written for this course.
 
 ## Homework 5 solution
 
-(Write your report here: see the handout.)
+### 1. The loop
+
+![The self-improving loop](figures/loop.svg)
+
+`improve()` is hill climbing on the instruction sheet. **Round 0** scores
+`INITIAL_INSTRUCTIONS` on `learn.json` and on `check.json` and records both.
+Every round then does five things. (1) It re-scores the sheet in use on
+`learn.json`, groups the wrong answers by question kind (a different run of
+`score()` is never needed for that) and shows the optimizer **at most ten
+mistakes, two per kind** -- never ten of the same kind, which would teach it a
+rule about one company. Each mistake carries the report, the analyst's answer,
+the desk's answer and the **ratio analyst/desk**, which is the fingerprint of
+the rule the desk uses (about 100: the desk wants a percentage where the
+analyst gave an amount; about 0.01: the other way round; about 2: a rate per
+year where the analyst gave a two-year total; about -1: a sign). Next to them
+it prints a per-kind score table and marks the kinds that are already right
+with `<- already right: copy this rule unchanged`. (2) The **optimizer prompt**
+(`llm_creative`, temperature 0.8) asks for one rule per kind, offers a
+symmetric checklist of the conventions desks differ on (amount vs percentage,
+whole change vs rate per year, simple vs compound rate, sign, denominator,
+`12.5` vs `0.125`), and requires the optimizer to reproduce one mistake's desk
+number **by hand to within 0.5%** before it may write the rule. (3) A **guard**
+drops a rewrite without spending a test call if it is under 80 characters, over
+8,000, identical to the incumbent, or contains a rounding rule such as "round
+all answers to one decimal" -- the trap the handout warns about. (4) The
+candidate is scored on `check.json`, which the optimizer never sees. (5) The
+**keep rule** is `candidate_check >= best_check + 1.5`: one question in a
+hundred is luck, so a rewrite has to win by at least two questions. A dropped
+rewrite is not thrown away: its **per-kind diff** (`change 1/25 -> 25/25;
+share 20/20 -> 0/20`) goes into the next optimizer prompt, which is what lets
+the loop keep the part of a rewrite that helped and take back the part that
+broke a kind. The loop **stops** at `max_rounds`, after three rounds without a
+gain, as soon as the sheet reaches 96% on `check.json`, or when the call budget
+is nearly used. The **analyst** (`answer()`) is asked for a formula and a
+number in one call, and `calc()` evaluates the formula, so a long calculation
+cannot slip.
+
+### 2. Score per round, and the score on test.json
+
+![check score per round](figures/check_score_per_round.svg)
+
+| Round | check score | Kept? | What the rewrite did |
+| --- | --- | --- | --- |
+| 0 | 57.0 | start | plain instructions: `change` as an amount, `growth` as the two-year total |
+| 1 | 91.0 | yes | found the percentage for `change` and a compound rate for `growth`; it also broke `by how much` (see section 4) |
+| 2 | 88.0 | no | it broke `change`, which the sheet in use gets right |
+| 3 | 90.0 | no | better than round 2, still below 91.0 + 1.5 |
+| 4 | 100.0 | yes | repaired `by how much` and the last four questions |
+
+**Test score: 100/100.** The run used 744 of the 1,500 model calls and took 4.2
+minutes, within the 5 rounds and 30 minutes allowed. Per kind on `test.json`:
+change 25/25, growth 20/20, share 20/20, by how much 15/15, average 10/10,
+ratio 10/10. `history.csv` and `results.csv` are the files of exactly this run.
+
+### 3. What the loop found in the desk's house style
+
+`best_instructions.txt` is one rule per kind, no company names, no rule about a
+single question:
+
+| Kind | The rule the loop wrote | The desk's numbers confirm it |
+| --- | --- | --- |
+| change | `((later - earlier) / earlier) * 100`, not annualised | T076: -1.1309, exact to 4 decimals |
+| growth | `((later / earlier) ** (1/n) - 1) * 100` | not the whole change: the two-year total is 61.45% where the compound rate is 27.06%, 13% apart, far outside a 0.5% tolerance |
+| by how much | the positive magnitude in the table's units | T003, T024, T063, T078, T081: the desk answers `+89` where the analyst first answered `-89` |
+| share | component / total x 100; a **change of share** is a percentage-point difference | 20/20 |
+| average | the arithmetic mean of the named values | 10/10 |
+| ratio | a plain decimal, not multiplied by 100 | 10/10 |
+
+**Are any of these rules slightly wrong?** Three of them have a weak spot.
+
+1. The `change` rule says "Do not annualize". Every `change` question in
+   `learn.json`, `check.json` and `test.json` spans **exactly one year** (25 of
+   25 on test), so this clause is never exercised and has no evidence behind
+   it. If the private desk asks "the change in X from 2017 to 2019", this
+   clause decides the answer and the loop cannot know whether it is right.
+   It is the weakest sentence in the sheet.
+2. The `by how much` rule says "report the positive magnitude ... do not prefix
+   a minus sign". That is right for this desk, and the loop has real evidence
+   for it (five questions), but a desk that wanted signed changes would flip
+   exactly this rule. Round 1 wrote the opposite ("signed, later minus
+   earlier") and lost five questions, so the two readings differ by a sign,
+   not by a formula -- and the tolerance cannot tell them apart on an increase.
+3. The `ratio` rule keeps an escape clause, "unless the question explicitly
+   asks for a percentage", that the desk never exercises: no ratio question
+   asks for percent. A rule with an untested branch is a rule the private desk
+   can walk straight into.
+
+The precision clause, "do not round before the final answer, keep at least 4
+decimals", is right: the acceptance test is 0.5%, and an answer of `3.0` for
+`3.0221` would fail it.
+
+### 4. The mistake the analyst still makes
+
+On the committed run the sheet answers **all 100 test questions correctly**,
+and every answer is well inside the tolerance it is allowed (the largest is
+T010, with an error of 0.46% of the 0.5% tolerance), so this run leaves no
+surviving mistake to show. The mistake the loop had to fight hardest, and the
+one the last kept rewrite removed, is this:
+
+> **T003** -- "By how much did Interest income decrease from 2018 to 2019?"
+> The table gives interest income of 1,737 for 2019 and 1,826 for 2018.
+> The sheet of round 1 said "subtract the earlier value from the later value;
+> report the amount signed later minus earlier", so the analyst answered
+> **-89**. The desk answered **89**: for "by how much did it decrease" it wants
+> the size of the fall, not a signed change. The same mistake appeared in four
+> more questions (T024 net income: -93,149 against 93,149; T063, T078, T081),
+> all with a ratio of exactly **-1**.
+
+Why does it happen? Because "change" and "by how much" are two different
+conventions in this desk's style, and the first sheet treated them as one: the
+`change` rule needs the sign (`-1.1309`), the `by how much` rule does not. The
+mistake is not arithmetic at all -- the analyst found the right two cells and
+subtracted them correctly -- it is a **sign convention**, one of the six
+dimensions of a house style, and only the per-kind ratio table made it visible
+(ratio `-1` for `by how much`, ratio `1` everywhere else).
+
+### 5. Sanity check: does the loop learn, or memorise?
+
+![the same loop on a different desk](figures/different_desk.svg)
+
+A loop can look perfect on this desk and still be a lookup table. To test that,
+I built a **second desk from the same tables** whose house style is different
+but internally consistent -- every percentage answer written as a fraction
+(`0.125`, not `12.5`), `growth` as the whole change over the span instead of a
+compound rate, `average` as the sum instead of the mean, `ratio` inverted --
+and ran the same `improve()` on it, unchanged:
+
+| | check score per round | test score |
+| --- | --- | --- |
+| this desk | 57 -> 91 -> **100** | 100/100 |
+| the other desk | 17 -> 91 -> **100** | 99/100 |
+
+The loop starts at 17% on a desk it has never seen, because its defaults are
+wrong on four of the six kinds, and reaches 100% on the held-out set in two
+rewrites. Nothing in the code knows this desk's style; when the loop is graded
+on your desk it starts from the same plain prompt and learns from that desk's
+`learn.json`.
+
+The script that builds that synthetic desk is in `validation/` and is not used
+by `improve()` or `answer()`.
+
+### Task 3: Reflection -- my guidelines for human-AI collaboration
+
+**What an ideal partnership looks like.** The human owns the objective and the
+acceptance test; the AI owns the search. A research desk already runs this way
+-- the junior analyst produces many drafts, the chief analyst says what "right"
+means and signs off -- and the loop in this homework is the same division of
+labour with a machine in the junior seat. Four principles follow from it.
+First, write the acceptance test before you ask for the work: this whole
+homework only works because "within 0.5% of the desk's number" exists.
+Second, verification must be cheap and mandatory: `calc()` evaluates the
+formula instead of trusting the model's arithmetic, and `check.json` exists so
+that no rewrite is believed without being tested out of sample. Third, the
+human keeps the veto and the audit trail: the model wrote every instruction,
+but the margin, the budget and the stopping rule are mine, and the whole run
+is reproducible from a fresh clone. Fourth, the AI must expose its assumptions
+so they can be falsified -- a rule that says "do not annualize" is only useful
+because it can be wrong in a visible way.
+
+**Balancing reliance with my own capability.** The habit that helps me most is
+"answer first, then compare": I write my own answer, or my own hypothesis,
+before I ask. That is literally what made this homework work -- I reverse
+engineered this desk's style from the ratio of my answers to its answers before
+I let the loop run, and the loop's output was only useful because I could check
+it. I also try to use AI as an adversary rather than an oracle: ask it what is
+wrong with my plan, not what the plan should be. And I keep a corrections log:
+every time the model is wrong, the reason it is wrong is usually a standard I
+had not made explicit -- which is exactly what I would have to learn anyway.
+
+**Expanding rather than diminishing agency.** AI expands my agency when it
+makes my judgement *portable*. Turning a tacit standard into an explicit,
+testable rule is uncomfortable but it is what lets me delegate without losing
+control. It diminishes my agency when I accept an output I cannot check, so the
+things that protect me are deliberately boring: budget caps, dry runs,
+`check`-before-`test`, keep-if-better with a margin, and the ability to say
+"show me the arithmetic". The loop in this homework fails safely -- a bad
+rewrite is dropped and the previous sheet stays -- and that is the property I
+want from every AI system I rely on.
+
+**How building agents makes me a better person.** Three things changed in how
+I work. I now think in loops instead of in one-shot answers: measure, diagnose
+one cause, change one thing, re-measure, and demand a margin before believing
+an improvement, because a single lucky sample is not evidence. I now distrust
+my own "one good run": the same code scored 97 and 100 on two runs, and I only
+believed the second after seeing the per-kind table. And I learned that the
+quality of the feedback matters more than the quality of the model: this loop
+went from 55% to 100% not because the model got smarter but because I told it
+which kind of question broke, by how much, and what the ratio was. That is also
+the honest description of how people improve.
+
+---
+
+`validation/` holds two standalone scripts (standard library only) used for the
+analysis above; `improve()` and `answer()` do not read or use them.
+

@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="790" viewBox="0 0 940 790" font-family="Segoe UI, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#57606a"/>
+    </marker>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#1a7f37"/>
+    </marker>
+  </defs>
+
+  <rect width="940" height="790" fill="#ffffff"/>
+  <text x="54" y="30" font-size="17" font-weight="600" fill="#111">improve(): hill climbing on the instruction sheet</text>
+  <text x="54" y="48" font-size="12" fill="#57606a">every box below is in hw5.py; one pass down the chain is one round</text>
+
+  <!-- step 1 -->
+  <rect x="54" y="58" width="460" height="52" rx="6" fill="#f6f8fa" stroke="#57606a"/>
+  <text x="68" y="79" font-size="12.5" font-weight="600" fill="#111">round 0 — INITIAL_INSTRUCTIONS</text>
+  <text x="68" y="97" font-size="11.5" fill="#444">a plain analyst prompt: locate the rows, write the arithmetic. No desk style.</text>
+
+  <!-- step 2 -->
+  <rect x="54" y="138" width="460" height="52" rx="6" fill="#f6f8fa" stroke="#57606a"/>
+  <text x="68" y="159" font-size="12.5" font-weight="600" fill="#111">score(best, learn) — 80 answered questions</text>
+  <text x="68" y="177" font-size="11.5" fill="#444">llm, temperature 0, 16 questions at a time</text>
+
+  <!-- step 3 -->
+  <rect x="54" y="218" width="460" height="78" rx="6" fill="#eef6ff" stroke="#0969da"/>
+  <text x="68" y="239" font-size="12.5" font-weight="600" fill="#111">the mistakes, grouped by question kind</text>
+  <text x="68" y="257" font-size="11.5" fill="#444">at most 10, two per kind: the report, my answer, the desk's answer and</text>
+  <text x="68" y="273" font-size="11.5" fill="#444">the ratio analyst/desk (the fingerprint of the rule the desk uses)</text>
+  <text x="68" y="289" font-size="11.5" fill="#444">plus the per-kind score table, with "already right: copy unchanged"</text>
+
+  <!-- step 4 -->
+  <rect x="54" y="324" width="460" height="78" rx="6" fill="#eef6ff" stroke="#0969da"/>
+  <text x="68" y="345" font-size="12.5" font-weight="600" fill="#111">optimizer — llm_creative, temperature 0.8</text>
+  <text x="68" y="363" font-size="11.5" fill="#444">one rule per kind; a checklist of the conventions desks differ on;</text>
+  <text x="68" y="379" font-size="11.5" fill="#444">it must reproduce the desk's number by hand to 0.5% before writing</text>
+  <text x="68" y="395" font-size="11.5" fill="#444">the rule — this is what separates a compound rate from a mean</text>
+
+  <!-- step 5 -->
+  <rect x="54" y="430" width="460" height="52" rx="6" fill="#f6f8fa" stroke="#57606a"/>
+  <text x="68" y="451" font-size="12.5" font-weight="600" fill="#111">guard: length, no rounding rule, not identical to the incumbent</text>
+  <text x="68" y="469" font-size="11.5" fill="#444">a rewrite that fails the guard is dropped without spending a test call</text>
+
+  <!-- step 6 -->
+  <rect x="54" y="510" width="460" height="52" rx="6" fill="#f6f8fa" stroke="#57606a"/>
+  <text x="68" y="531" font-size="12.5" font-weight="600" fill="#111">score(candidate, check) — 100 held-out questions</text>
+  <text x="68" y="549" font-size="11.5" fill="#444">the optimizer never sees check.json, so a rewrite has to generalise</text>
+
+  <!-- step 7 -->
+  <rect x="54" y="590" width="460" height="74" rx="6" fill="#effaf0" stroke="#1a7f37"/>
+  <text x="68" y="611" font-size="12.5" font-weight="600" fill="#111">kept if candidate &gt;= incumbent + 1.5 points</text>
+  <text x="68" y="629" font-size="11.5" fill="#444">then it becomes the sheet in use and the loop goes back to step 2 with</text>
+  <text x="68" y="645" font-size="11.5" fill="#444">fresh mistakes; otherwise it is dropped and its per-kind diff is fed</text>
+  <text x="68" y="660" font-size="11.5" fill="#444">back to the optimizer (the arrow on the right)</text>
+
+  <!-- stop / test -->
+  <rect x="54" y="692" width="460" height="58" rx="6" fill="#f6f8fa" stroke="#57606a" stroke-dasharray="4 3"/>
+  <text x="68" y="713" font-size="12.5" font-weight="600" fill="#111">stop: 5 rounds, 3 rounds without a gain, 96%, or the call budget</text>
+  <text x="68" y="733" font-size="11.5" fill="#444">then answer test.json with the best sheet: formula first, calc() on it</text>
+
+  <!-- arrows down the chain -->
+  <line x1="284" y1="110" x2="284" y2="132" stroke="#57606a" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="284" y1="190" x2="284" y2="212" stroke="#57606a" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="284" y1="296" x2="284" y2="318" stroke="#57606a" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="284" y1="402" x2="284" y2="424" stroke="#57606a" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="284" y1="482" x2="284" y2="504" stroke="#57606a" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="284" y1="562" x2="284" y2="584" stroke="#57606a" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="284" y1="664" x2="284" y2="686" stroke="#57606a" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- the kept loop, on the left -->
+  <path d="M 54 627 L 24 627 L 24 164 L 46 164" fill="none" stroke="#1a7f37" stroke-width="1.8" marker-end="url(#arrowGreen)"/>
+  <text x="16" y="400" font-size="11" fill="#1a7f37" text-anchor="middle" transform="rotate(-90 16 400)">kept: next round</text>
+
+  <!-- the dropped rewrite, on the right -->
+  <path d="M 514 641 L 700 641 L 700 257 L 522 257" fill="none" stroke="#57606a" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+  <text x="716" y="300" font-size="11" font-weight="600" fill="#111">dropped rewrite:</text>
+  <text x="716" y="318" font-size="10.5" fill="#444">its per-kind diff goes into</text>
+  <text x="716" y="333" font-size="10.5" fill="#444">the next optimizer prompt</text>
+  <text x="716" y="356" font-size="10.5" font-family="Consolas, monospace" fill="#c62828">change 1/25 -&gt; 25/25</text>
+  <text x="716" y="371" font-size="10.5" font-family="Consolas, monospace" fill="#c62828">share 20/20 -&gt; 0/20</text>
+  <text x="716" y="391" font-size="10.5" fill="#444">so the next attempt keeps</text>
+  <text x="716" y="406" font-size="10.5" fill="#444">what helped and takes back</text>
+  <text x="716" y="421" font-size="10.5" fill="#444">what broke</text>
+
+  <text x="54" y="775" font-size="10.5" fill="#57606a">cost of one round: 1 optimizer call + 100 check calls (+80 learn calls when the rewrite is kept). The committed run used 744 of the 1,500 calls in 4.2 minutes.</text>
+</svg>

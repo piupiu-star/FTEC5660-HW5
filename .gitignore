@@ -4,3 +4,6 @@ __pycache__/
 
 # best_instructions.txt and history.csv are part of the submission, so they are
 # deliberately NOT ignored: the grader has to see the run the report describes.
+
+# rebuilt by validation/other_desk.py for the sanity check in the report
+other_desk/

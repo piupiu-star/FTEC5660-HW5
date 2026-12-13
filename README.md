@@ -162,6 +162,17 @@ minutes, within the 5 rounds and 30 minutes allowed. Per kind on `test.json`:
 change 25/25, growth 20/20, share 20/20, by how much 15/15, average 10/10,
 ratio 10/10. `history.csv` and `results.csv` are the files of exactly this run.
 
+Two details of `history.csv` that are easy to misread. First, round 0 is the
+`INITIAL_INSTRUCTIONS` baseline, not a rewrite, so the run made **four**
+rewrites, not five. Second, `best_check_score` is the score of the sheet in use
+*when that round started*, so it lags `check_score` by one row: round 1 was kept
+at 91.0 against an incumbent of 57.0, round 4 at 100.0 against an incumbent of
+91.0. The 744 calls are exactly the sum the loop allows: 180 at the start (100
+`check` + 80 `learn`), 181 for each of the two kept rounds (one optimizer call +
+100 + 80), and 101 for each of the two dropped ones (one optimizer call + 100).
+The worst case, five kept rounds, is 1,085 calls, so the budget cannot be broken
+even when every rewrite is kept.
+
 ### 3. What the loop found in the desk's house style
 
 `best_instructions.txt` is one rule per kind, no company names, no rule about a

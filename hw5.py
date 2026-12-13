@@ -54,10 +54,12 @@ INITIAL_INSTRUCTIONS = (
     "exact rows and columns first, write the arithmetic down, then answer."
 )
 
-# The reply format is added after the instructions on every call.
+# The reply format is added after the instructions on every call. The example
+# uses made-up numbers on purpose: a real number from a desk's table, or the
+# *100 in it, would be that desk's house style written into the code.
 ANSWER_FORMAT = """
 Reply with JSON only: {"formula": "<the arithmetic, numbers only, e.g.
-(339096-210027)/210027*100>", "answer": <the number the formula gives>}
+(850-720)/720>", "answer": <the number the formula gives>}
 The formula may use numbers, + - * / ** ( ) and round() or abs() only. Give
 amounts in the units of the table (no $ or commas) and percentages as a number
 (12.5 means 12.5%). Do not round to fewer than 4 decimals."""

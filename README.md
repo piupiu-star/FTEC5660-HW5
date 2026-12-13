@@ -262,6 +262,10 @@ by `improve()` or `answer()`.
 
 ### Task 3: Reflection -- my guidelines for human-AI collaboration
 
+This reflection is also a one-page PDF: [reflection.pdf](reflection.pdf). It is
+written from this section, so the two cannot disagree; the copy handed in on
+Blackboard is the same text with my name and student ID in the header.
+
 **What an ideal partnership looks like.** The human owns the objective and the
 acceptance test; the AI owns the search. A research desk already runs this way
 -- the junior analyst produces many drafts, the chief analyst says what "right"

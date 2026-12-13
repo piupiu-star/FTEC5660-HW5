@@ -1,6 +1,6 @@
 .env
 .venv/
 __pycache__/
-best_instructions.txt
-history.csv
-results.csv
+
+# best_instructions.txt and history.csv are part of the submission, so they are
+# deliberately NOT ignored: the grader has to see the run the report describes.

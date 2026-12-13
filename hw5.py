@@ -50,55 +50,343 @@ WORKERS = 16        # questions answered at the same time
 # grade on another desk, so do not write this desk's house style here.
 INITIAL_INSTRUCTIONS = (
     "You are an analyst at an equity research desk. You answer questions "
-    "about a company's annual report. Use the table and the text."
+    "about a company's annual report. Use the table and the text. Find the "
+    "exact rows and columns first, write the arithmetic down, then answer."
 )
 
 # The reply format is added after the instructions on every call.
 ANSWER_FORMAT = """
-Reply with JSON only: {"answer": <a number>}
-Give amounts in the units of the table (no $ or commas) and percentages as a
-number (12.5 means 12.5%). Do not round to fewer than 4 decimals."""
+Reply with JSON only: {"formula": "<the arithmetic, numbers only, e.g.
+(339096-210027)/210027*100>", "answer": <the number the formula gives>}
+The formula may use numbers, + - * / ** ( ) and round() or abs() only. Give
+amounts in the units of the table (no $ or commas) and percentages as a number
+(12.5 means 12.5%). Do not round to fewer than 4 decimals."""
+
+
+def formula_text(reply_field: Any) -> str:
+    """The arithmetic inside a model reply, cleaned up for calc()."""
+    formula = re.sub(r"\s+", "", str(reply_field or ""))
+    if not formula:
+        return ""
+    formula = formula.split("=")[0].replace("%", "/100")
+    return re.sub(r"(?<=\d),(?=\d{3})", "", formula)
 
 
 def answer(llm: Any, instructions: str, item: dict) -> float | None:
     """Answer ONE question with the given instructions; return a number.
 
-    ``item`` has "id", "report" (the table and the text) and "question".
-    This simple version makes one call. You may change it, e.g. ask for a
-    formula and compute it with calc(formula), the provided calculator.
+    The analyst writes the arithmetic down and the provided calc() evaluates it
+    exactly, so a long calculation cannot slip (PAL, Tutorial 9, Part 5). One
+    model call. If the formula is unusable, its own number is the fallback.
     """
     reply = ask(llm, instructions + "\n" + ANSWER_FORMAT,
                 item["report"] + "\n\nQUESTION: " + item["question"])
-    return to_float(parse_json(reply).get("answer"))
+    reply_json = parse_json(reply)
+    value = calc(formula_text(reply_json.get("formula")))
+    return to_float(reply_json.get("answer")) if value is None else value
+
+
+# ---------------------------------------------------------------------------
+# My helpers for the loop. They live above the provided part on purpose: the
+# grader replaces everything below the "provided" line with the original code.
+# ---------------------------------------------------------------------------
+
+# The six kinds of question. Their wording is the same on every desk; only the
+# desk's ARITHMETIC differs. Grouping the mistakes by kind is therefore not a
+# house-style rule -- it only tells the optimizer which kind is still wrong.
+KIND_PATTERNS = (
+    ("change", r"\bchange (?:in|of)\b"),
+    ("growth", r"\bgrowth (?:in|of)\b"),
+    ("share", r"\bshare of\b"),
+    ("by how much", r"\bby how much\b"),
+    ("average", r"\baverage\b"),
+    ("ratio", r"\bratio of\b"),
+)
+
+# Conventions desks differ on. Deliberately generic and symmetric: the
+# optimizer has to find out which one THIS desk uses, and check.json decides.
+CONVENTIONS = """\
+  * an amount, or a percentage, for a "change" or a "by how much";
+  * a change over several years: the whole change, or a rate per year;
+  * a rate per year: (end-start)/start/years, or a compound annual rate
+    (end/start)**(1/years)-1 -- these two differ a lot;
+  * the sign: later minus earlier, or earlier minus later;
+  * the denominator of a share or a ratio: which total, which row;
+  * a percentage written as 12.5, or as 0.125."""
+
+OPTIMIZER_SYSTEM = (
+    "You are the chief analyst of an equity research desk. You write the "
+    "instruction sheet that a junior LLM analyst follows. The desk's house "
+    "style is written down nowhere: the only evidence is the desk's own "
+    "answers to last quarter's questions, and those are always right. The "
+    "analyst is tested on new questions about other companies, so the rules "
+    "must be about kinds of question, never about one company or one table. "
+    "Reply with JSON only."
+)
+
+ROUNDING_RULE = re.compile(
+    r"(?i)\bround(?:ed|ing)?\b[^.\n]{0,60}?\b(?:one|two|three|1|2|3)\s*"
+    r"(?:decimal|d\.p\.?|dp)")
+MAX_INSTRUCTION_CHARS = 8000
+
+
+def question_kind(question: Any) -> str:
+    """The kind of a question: change, growth, share, ..."""
+    text = str(question).lower()
+    for name, pattern in KIND_PATTERNS:
+        if re.search(pattern, text):
+            return name
+    return "other"
+
+
+def group_by_kind(rows: list[dict]) -> dict[str, list[dict]]:
+    groups: dict[str, list[dict]] = {}
+    for row in rows:
+        groups.setdefault(question_kind(row["question"]), []).append(row)
+    return groups
+
+
+def kind_scores(rows: list[dict]) -> dict[str, tuple[int, int]]:
+    """kind -> (questions, right)."""
+    return {kind: (len(group), sum(int(r["correct"]) for r in group))
+            for kind, group in group_by_kind(rows).items()}
+
+
+def ratio_to_desk(row: dict) -> float | None:
+    """The analyst's answer divided by the desk's: the fingerprint of a rule.
+
+    A ratio near 100 means the desk wanted a percentage and the analyst gave an
+    amount; near 0.01 the other way round; near 2 means the desk wanted a rate
+    per year where the analyst gave the whole change over two years.
+    """
+    try:
+        mine = float(row["model_answer"])
+        desk = float(row["correct_answer"])
+    except (TypeError, ValueError):
+        return None
+    return None if abs(desk) < 1e-12 else mine / desk
+
+
+def score_table(rows: list[dict]) -> str:
+    """One line per kind: how many right, and the ratio of the wrong ones."""
+    lines = []
+    for kind, group in sorted(group_by_kind(rows).items(),
+                              key=lambda kv: -len(kv[1])):
+        right = sum(int(r["correct"]) for r in group)
+        ratios = sorted(r for r in (ratio_to_desk(x) for x in group
+                                    if not x["correct"]) if r is not None)
+        middle = "-" if not ratios else f"{ratios[len(ratios) // 2]:.3f}"
+        settled = "" if right < 0.95 * len(group) else \
+            "   <- already right: copy this rule unchanged"
+        lines.append(f"  {kind}: {right}/{len(group)} right; ratio analyst/desk "
+                     f"of the wrong ones = {middle}{settled}")
+    return "\n".join(lines)
+
+
+def kind_diff(before: list[dict], after: list[dict]) -> str:
+    """'change 2/25 -> 25/25; share 20/20 -> 0/20': what a rewrite did."""
+    old, new = kind_scores(before), kind_scores(after)
+    parts = []
+    for kind in sorted(set(old) | set(new)):
+        old_size, old_right = old.get(kind, (0, 0))
+        new_size, new_right = new.get(kind, (0, 0))
+        parts.append(f"{kind} {old_right}/{old_size} -> {new_right}/{new_size}")
+    return "; ".join(parts)
+
+
+def broken_kind(best_rows: list[dict], candidate_rows: list[dict],
+                floor: float = 0.7) -> str:
+    """A kind that the incumbent gets right and the rewrite destroyed, or ''.
+
+    Guards against a rewrite that buys a point on one kind by wrecking another.
+    """
+    before, after = kind_scores(best_rows), kind_scores(candidate_rows)
+    for kind, (size, right) in before.items():
+        if size < 5 or right < 0.9 * size:
+            continue
+        new_size, new_right = after.get(kind, (0, 0))
+        if new_right < floor * max(new_size, 1):
+            return kind
+    return ""
+
+
+def pick_mistakes(rows: list[dict], per_kind: int = 2,
+                  limit: int = 10) -> list[dict]:
+    """Mistakes of SEVERAL kinds -- never ten of the same kind."""
+    wrong = {kind: [r for r in group if not r["correct"]]
+             for kind, group in group_by_kind(rows).items()}
+    wrong = {kind: group for kind, group in wrong.items() if group}
+    picked: list[dict] = []
+    for depth in range(per_kind):
+        for kind in sorted(wrong, key=lambda k: -len(wrong[k])):
+            if depth < len(wrong[kind]):
+                picked.append(wrong[kind][depth])
+                if len(picked) >= limit:
+                    return picked
+    return picked
+
+
+def mistakes_block(rows: list[dict]) -> str:
+    """The mistakes as text, each with the ratio that reveals the rule."""
+    parts = []
+    for row in pick_mistakes(rows):
+        ratio = ratio_to_desk(row)
+        tail = "" if ratio is None else f"\nRATIO analyst/desk: {ratio:.4g}"
+        parts.append(mistake_text(row) + tail)
+    return "\n\n".join(parts)
+
+
+def optimizer_prompt(best: str, learn_rows: list[dict],
+                     rejected: list[str]) -> str:
+    """What the optimizer reads: the current sheet, its score, its mistakes."""
+    text = f"""THE ANALYST'S CURRENT INSTRUCTION SHEET
+---8<---
+{best}
+---8<---
+
+HOW IT DOES ON LAST QUARTER'S QUESTIONS
+(the desk is right wherever the two differ)
+{score_table(learn_rows)}
+
+ITS WRONG ANSWERS. Each comes with the report, the analyst's answer, the
+desk's answer, and the ratio analyst/desk, which is the fingerprint of the
+rule the desk actually uses.
+{mistakes_block(learn_rows)}
+
+WHAT TO DO
+1. Kind by kind, work out the arithmetic that turns the table into the desk's
+   number. Before you write a rule, test it: take one wrong answer of that
+   kind, do the arithmetic by hand on the numbers in its report, and compare
+   your result with the desk's number. A rule that does not reproduce the
+   desk's number to within 0.5% is the wrong rule.
+   For a kind that spans several years, decide explicitly between the whole
+   change and a rate per year, and between a simple and a compound rate: only
+   one of them reproduces the desk's numbers, and they can differ by a lot.
+2. These are the conventions desks differ on. Decide which one THIS desk uses;
+   do not assume:
+{CONVENTIONS}
+3. Kinds marked "already right": copy their rule unchanged and do not break
+   them. A blanket statement (say, "write percentages as 0.125") is allowed
+   only if every kind that answers with a percentage agrees with it -- check
+   the already-right kinds before you write one.
+4. Write general rules for kinds of question, valid for any company and any
+   table. No rule about a named company, a named row or a single question.
+5. Never write a rounding rule: the tolerance is 0.5%, so answers keep at
+   least 4 decimals.
+6. At most 25 lines, and give the WHOLE sheet (not a diff) in "instructions".
+"""
+    if rejected:
+        text += ("\nWHAT HAPPENED TO YOUR LAST REWRITES -- do not repeat them, "
+                 "but keep the part that helped:\n" + "\n".join(rejected) + "\n")
+    return text + """
+Reply with JSON only: {"instructions": "<the whole new sheet>",
+"changes": "<one line per kind: what you changed and why>"}"""
+
+
+def rewrite_problems(instructions: Any) -> str:
+    """'' if the rewrite is usable, else the reason to reject it untested."""
+    if not isinstance(instructions, str):
+        return "no instructions in the reply"
+    text = instructions.strip()
+    if len(text) < 80:
+        return "the sheet is too short to be a whole rewrite"
+    if len(text) > MAX_INSTRUCTION_CHARS:
+        return "the sheet is too long"
+    if ROUNDING_RULE.search(text):
+        return "it adds a rounding rule"
+    return ""
 
 
 def improve(llm: Any, llm_creative: Any, learn: list[dict], check: list[dict],
             max_rounds: int = MAX_ROUNDS) -> tuple[str, list[dict]]:
-    """Your self-improving loop. Return (best instructions, history).
+    """Hill climbing on the instruction sheet (Tutorial 11, Part 3).
 
-    ``learn`` and ``check`` are lists of answered questions: each item has
-    "id", "report", "question" and "answer" (the desk's correct number).
-
-    Useful helpers (provided below):
-        score(llm, instructions, items)  -> (accuracy %, rows), one row per
-            question: "id", "question", "report", "model_answer",
-            "correct_answer", "correct" (1 or 0)
-        mistake_text(row)  -> one wrong row as text for the optimizer
-        ask(llm, system, user)  -> the model's reply as text
-
-    Suggested steps (Tutorial 11, Part 3):
-        1. score INITIAL_INSTRUCTIONS on learn and on check
-        2. show some mistakes to llm_creative (your optimizer prompt) and
-           ask for better instructions
-        3. score the new instructions on check; keep them only if better
-        4. repeat up to max_rounds times
-
-    history: one dictionary per round, e.g.
-        {"round": 1, "check_score": 71.0, "kept": True, "instructions": "..."}
+    One round: score the incumbent on learn.json to get its mistakes, let the
+    optimizer read a few mistakes of several kinds plus the ratio analyst/desk
+    of each, score the rewrite on check.json (held out from the optimizer), and
+    keep it only if it beats the incumbent by ``margin``. The mistakes of a
+    rewrite that was dropped are fed back, so the next round does not repeat
+    it. Stops at max_rounds, after three rounds without a gain, at 96%, or
+    when the call budget is nearly used.
     """
-    ### YOUR CODE HERE
-    history: list[dict] = []
-    return INITIAL_INSTRUCTIONS, history
+    margin = 1.5                    # one question in a hundred is luck
+
+    best = INITIAL_INSTRUCTIONS
+    best_check, best_rows = score(llm, best, check)
+    learn_rows = score(llm, best, learn)[1]
+    learn_right = sum(int(r["correct"]) for r in learn_rows)
+    print(f"  start: check {best_check:.1f}%, "
+          f"learn {100 * learn_right / max(len(learn_rows), 1):.1f}%")
+    # Round 0 is the starting point, so that the check score per round can be
+    # plotted from the first instruction sheet onwards.
+    history: list[dict] = [{"round": 0, "check_score": best_check,
+                            "best_check_score": best_check, "kept": True,
+                            "instructions": best, "note": "start"}]
+
+    rejected: list[str] = []
+    stalls = 0
+    for number in range(1, max_rounds + 1):
+        if llm.calls() + len(check) + len(learn) + 8 > MAX_CALLS:
+            print("  stopping: the call budget is nearly used")
+            break
+        reply = ask(llm_creative, OPTIMIZER_SYSTEM,
+                    optimizer_prompt(best, learn_rows, rejected[-2:]))
+        candidate = str(parse_json(reply).get("instructions") or "").strip()
+        problem = rewrite_problems(candidate)
+        if not problem and candidate == best.strip():
+            problem = "it is the same as the current sheet"
+
+        candidate_rows: list[dict] = []
+        broke = ""
+        if problem:
+            candidate_check, kept = None, False
+        else:
+            candidate_check, candidate_rows = score(llm, candidate, check)
+            broke = broken_kind(best_rows, candidate_rows)
+            # Hill climbing on the number that is graded. A rewrite that breaks a
+            # kind while gaining more elsewhere is still progress: the broken kind
+            # then shows up in the next round's mistakes and gets repaired there.
+            kept = candidate_check >= best_check + margin
+
+        record: dict = {"round": number, "check_score": candidate_check,
+                        "best_check_score": best_check, "kept": kept,
+                        "instructions": candidate}
+        if kept:
+            best, best_check, best_rows = candidate, candidate_check, candidate_rows
+            learn_rows = score(llm, best, learn)[1]
+            record["note"] = "kept" + (f" but it broke {broke}" if broke else "")
+            rejected.clear()
+            stalls = 0
+            print(f"  round {number}: check {candidate_check:.1f}% -> kept"
+                  + (f" (broke {broke}, to repair next round)" if broke else ""))
+        else:
+            if candidate_rows:
+                record["by_kind"] = kind_diff(best_rows, candidate_rows)
+            reason = problem or (
+                f"it broke {broke}, which the sheet in use gets right" if broke
+                else "scored lower")
+            record["note"] = reason
+            feedback = (f"- round {number}: {reason}; check "
+                        + ("not scored" if candidate_check is None
+                           else f"{candidate_check:.1f}% against "
+                                f"{best_check:.1f}% for the sheet in use"))
+            if candidate_rows:
+                feedback += ". Per kind, sheet in use -> your rewrite: " \
+                            + kind_diff(best_rows, candidate_rows)
+            rejected.append(feedback)
+            stalls += 1
+            print(f"  round {number}: "
+                  + (problem or f"check {candidate_check:.1f}%")
+                  + f" -> dropped (best {best_check:.1f}%)")
+        history.append(record)
+        if best_check >= 96 or stalls >= 3:
+            print("  stopping early: "
+                  + ("the sheet is good enough" if best_check >= 96
+                     else "three rounds without a gain"))
+            break
+
+    print(f"  done: check {best_check:.1f}% after {len(history)} round(s)")
+    return best, history
 
 
 # Everything below is provided. No edits are needed.

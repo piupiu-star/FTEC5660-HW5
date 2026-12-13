@@ -255,27 +255,33 @@ by `improve()` or `answer()`.
 acceptance test; the AI owns the search. A research desk already runs this way
 -- the junior analyst produces many drafts, the chief analyst says what "right"
 means and signs off -- and the loop in this homework is the same division of
-labour with a machine in the junior seat. Four principles follow from it.
-First, write the acceptance test before you ask for the work: this whole
-homework only works because "within 0.5% of the desk's number" exists.
-Second, verification must be cheap and mandatory: `calc()` evaluates the
-formula instead of trusting the model's arithmetic, and `check.json` exists so
-that no rewrite is believed without being tested out of sample. Third, the
-human keeps the veto and the audit trail: the model wrote every instruction,
-but the margin, the budget and the stopping rule are mine, and the whole run
-is reproducible from a fresh clone. Fourth, the AI must expose its assumptions
-so they can be falsified -- a rule that says "do not annualize" is only useful
-because it can be wrong in a visible way.
+labour with a machine in the junior seat. I did not start by asking for code. I
+asked for the handout to be read and a plan in numbered steps, because I wanted
+to know what "done" would mean before anything was written; the answer turned
+out to be one sentence, "within 0.5% of the desk's number", and that sentence is
+what made the rest of the homework possible. Four principles follow from it.
+First, write the acceptance test before you ask for the work. Second,
+verification must be cheap and mandatory: `calc()` evaluates the formula instead
+of trusting the model's arithmetic, and `check.json` exists so that no rewrite is
+believed without being tested out of sample. Third, the human keeps the veto and
+the audit trail: the model wrote every instruction, but the margin, the budget
+and the stopping rule are mine, and the whole run is reproducible from a fresh
+clone. Fourth, the AI must expose its assumptions so they can be falsified -- a
+rule that says "do not annualize" is only useful because it can be wrong in a
+visible way.
 
 **Balancing reliance with my own capability.** The habit that helps me most is
-"answer first, then compare": I write my own answer, or my own hypothesis,
-before I ask. That is literally what made this homework work -- I reverse
-engineered this desk's style from the ratio of my answers to its answers before
-I let the loop run, and the loop's output was only useful because I could check
-it. I also try to use AI as an adversary rather than an oracle: ask it what is
-wrong with my plan, not what the plan should be. And I keep a corrections log:
-every time the model is wrong, the reason it is wrong is usually a standard I
-had not made explicit -- which is exactly what I would have to learn anyway.
+"answer first, then compare". Before I accepted that this desk's growth numbers
+were a compound annual rate and not a total, I checked four questions by hand
+against the table and the answers matched to the fourth decimal; the figure that
+told me which convention the desk uses was nothing more than my own answer
+divided by theirs. I also treat a good score as a claim, not a result. The same
+code printed 97 one run and 100 the next, so I stopped saying "it works" and
+started asking which kind of question it gets wrong and by how much -- that
+per-kind table, not the headline number, is what I actually believed. And I
+decided to stop at 99 instead of chasing the last point, because 85% already
+earns full marks and the remaining point was variance, not knowledge. Knowing
+when a result is good enough is also a judgement I want to keep for myself.
 
 **Expanding rather than diminishing agency.** AI expands my agency when it
 makes my judgement *portable*. Turning a tacit standard into an explicit,
@@ -285,18 +291,26 @@ things that protect me are deliberately boring: budget caps, dry runs,
 `check`-before-`test`, keep-if-better with a margin, and the ability to say
 "show me the arithmetic". The loop in this homework fails safely -- a bad
 rewrite is dropped and the previous sheet stays -- and that is the property I
-want from every AI system I rely on.
+want from every AI system I rely on. Two habits carry over to ordinary
+coursework: when a number arrives, I ask for the formula behind it before I
+write it down, and when a result arrives, I want to see the same thing happen
+twice.
 
-**How building agents makes me a better person.** Three things changed in how
-I work. I now think in loops instead of in one-shot answers: measure, diagnose
-one cause, change one thing, re-measure, and demand a margin before believing
-an improvement, because a single lucky sample is not evidence. I now distrust
-my own "one good run": the same code scored 97 and 100 on two runs, and I only
-believed the second after seeing the per-kind table. And I learned that the
-quality of the feedback matters more than the quality of the model: this loop
-went from 55% to 100% not because the model got smarter but because I told it
-which kind of question broke, by how much, and what the ratio was. That is also
-the honest description of how people improve.
+**How building agents makes me a better person.** Three things changed in how I
+work. I now think in loops instead of in one-shot answers: measure, diagnose one
+cause, change one thing, re-measure, and demand a margin before believing an
+improvement, because a single lucky sample is not evidence. I now distrust my
+own "one good run". And I learned that the quality of the feedback matters more
+than the quality of the model -- but I learned it the hard way, from two
+failures I did not catch. The optimiser once read "write percentages as
+fractions" off one kind of question and applied it to every kind, which quietly
+turned 20 correct share answers into 20 wrong ones; I had not asked for the
+per-kind scores, so nothing warned me. Worse, the first test desk for the
+generalisation check contradicted itself -- fractions for one kind, percentages
+for another -- so the 55% it produced was measuring a sloppy test, not the
+loop. The loop finally went from 55% to 100% not because the model got smarter
+but because I told it which kind broke, by how much, and what the ratio was. That
+is also the honest description of how people improve.
 
 ---
 
